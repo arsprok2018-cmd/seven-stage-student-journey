@@ -30,7 +30,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   const navigate = useNavigate();
 
-  // Вошедшего пользователя сразу ведём в трекер, в том числе после входа через Google.
+  // Вошедшего пользователя сразу ведём в трекер.
   useEffect(() => {
     const go = () => void navigate({ to: "/tracker", replace: true });
     void supabase.auth.getSession().then(({ data }) => {
