@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Tracker rules (wait days, date validation, Fragebogen date carry-over, progress, CSV) live as pure functions in `src/lib/tracker/` with tests in `src/test/tracker-logic.test.ts`; UI calls them, never re-implements them. Why: the same rules feed the student screen, the curator table and the export.
+- Data is read and written from the browser client under row-level security; the database trigger `validate_registration` re-checks date rules. Why: student isolation must not depend on UI code.
+- Event dates are plain `date` values compared as `YYYY-MM-DD` strings with "today" in Europe/Berlin. Why: avoids timezone shifts in day counts.

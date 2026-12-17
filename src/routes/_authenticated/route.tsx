@@ -8,8 +8,8 @@ import { rolesQuery } from "@/lib/tracker/queries";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ context }) => {
-    const { data } = await supabase.auth.getSession();
-    const user = data.session?.user;
+    const { data } = await supabase.auth.getUser();
+    const user = data.user;
     if (!user) throw redirect({ to: "/auth" });
     const roles = await context.queryClient.ensureQueryData(rolesQuery(user.id));
     const isAdmin = roles.includes("admin");

@@ -9,9 +9,10 @@ export function AppHeader({ email, isStaff }: { email: string; isStaff: boolean 
   const queryClient = useQueryClient();
 
   async function signOut() {
-    await supabase.auth.signOut();
+    await queryClient.cancelQueries();
     queryClient.clear();
-    await navigate({ to: "/auth" });
+    await supabase.auth.signOut();
+    await navigate({ to: "/auth", replace: true });
   }
 
   const navClass =

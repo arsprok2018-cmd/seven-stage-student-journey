@@ -73,7 +73,7 @@ export const Route = createFileRoute("/_authenticated/curator")({
     ],
   }),
   errorComponent: ({ error }: ErrorComponentProps) => (
-    <p className="p-6 text-sm text-destructive">Не удалось загрузить данные: {error.message}</p>
+    <p className="p-6 text-sm text-destructive">Не удалось загрузить данные: {error instanceof Error ? error.message : "попробуйте обновить страницу"}</p>
   ),
   notFoundComponent: () => <p className="p-6 text-sm">Страница не найдена.</p>,
   component: CuratorPage,
