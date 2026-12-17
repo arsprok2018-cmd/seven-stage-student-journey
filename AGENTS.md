@@ -32,5 +32,5 @@ use the editor.
 ## Project rules
 
 - Tracker rules (wait days, date validation, Fragebogen date carry-over, progress, CSV) live as pure functions in `src/lib/tracker/` with tests in `src/test/tracker-logic.test.ts`; UI calls them, never re-implements them. Why: the same rules feed the student screen, the curator table and the export.
-- Data is read and written from the browser client under row-level security; the database trigger `validate_registration` re-checks date rules. Why: student isolation must not depend on UI code.
+- All app data (accounts, roles, registrations, notes, cohorts, settings, session) lives in the browser's localStorage: rules and permission checks are pure functions in `src/lib/tracker/local-db.ts` (tests in `src/test/local-db.test.ts`), `src/lib/tracker/store.ts` is the only code touching localStorage, and no code imports `src/integrations/` or calls a server. Why: the owner asked for a browser-only version with no Lovable Cloud features.
 - Event dates are plain `date` values compared as `YYYY-MM-DD` strings with "today" in Europe/Berlin. Why: avoids timezone shifts in day counts.

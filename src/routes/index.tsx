@@ -2,7 +2,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { currentUser } from "@/lib/tracker/store";
 import { TASK_IDS, TASKS } from "@/lib/tracker/tasks";
 
 export const Route = createFileRoute("/")({
@@ -32,14 +32,9 @@ function Index() {
 
   // Вошедшего пользователя сразу ведём в трекер.
   useEffect(() => {
-    const go = () => void navigate({ to: "/tracker", replace: true });
-    void supabase.auth.getSession().then(({ data }) => {
-      if (data.session) go();
+    void currentUser().then((user) => {
+      if (user) void navigate({ to: "/tracker", replace: true });
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) go();
-    });
-    return () => data.subscription.unsubscribe();
   }, [navigate]);
 
   return (

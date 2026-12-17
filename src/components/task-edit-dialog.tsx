@@ -8,9 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
 import { fmtDate } from "@/lib/tracker/format";
+import { saveRegistrations } from "@/lib/tracker/local-db";
 import { berlinToday, prepareSave, type Reg, type RegMap } from "@/lib/tracker/logic";
+import { env, mutate } from "@/lib/tracker/store";
 import { STATUSES, STATUS_LABELS, TASKS, type Status, type TaskId } from "@/lib/tracker/tasks";
 
 interface Props {
@@ -81,25 +82,7 @@ export function TaskEditDialog({ taskId, regs, userId, onClose }: Props) {
   }
 
   const save = useMutation({
-    mutationFn: async (rows: Reg[]) => {
-      const payload = rows.map((r) => ({
-        student_id: userId,
-        task_id: r.task_id,
-        status: r.status,
-        submitted_on: r.submitted_on,
-        submitted_unknown: r.submitted_unknown,
-        completed_on: r.completed_on,
-        completed_unknown: r.completed_unknown,
-        gewerbe_method: r.gewerbe_method,
-        office: r.office,
-        ust_requested: r.ust_requested,
-        start_source: r.start_source,
-      }));
-      const { error: saveError } = await supabase
-        .from("registrations")
-        .upsert(payload, { onConflict: "student_id,task_id" });
-      if (saveError) throw new Error(saveError.message);
-    },
+    mutationFn: (rows: Reg[]) => mutate((db) => saveRegistrations(db, env, userId, userId, rows)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["registrations", userId] });
       toast.success("Сохранено");

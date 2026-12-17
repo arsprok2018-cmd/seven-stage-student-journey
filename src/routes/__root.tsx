@@ -11,7 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { onAuthChange } from "@/lib/tracker/store";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -86,12 +86,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Krisele · Трекер регистраций" },
       { name: "description", content: "Трекер семи регистрационных шагов для учеников курса Amazon." },
-      { name: "author", content: "Lovable" },
+      { name: "author", content: "Krisele" },
       { property: "og:title", content: "Krisele · Трекер регистраций" },
       { property: "og:description", content: "Трекер семи регистрационных шагов для учеников курса Amazon." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -133,12 +132,10 @@ function RootComponent() {
 
   // Экран следует за сессией: после входа и выхода маршруты проверяются заново.
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+    return onAuthChange(() => {
       void router.invalidate();
-      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+      void queryClient.invalidateQueries();
     });
-    return () => data.subscription.unsubscribe();
   }, [queryClient, router]);
 
   return (

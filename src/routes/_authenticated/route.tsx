@@ -1,17 +1,16 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
 import { AppHeader } from "@/components/app-header";
-import { supabase } from "@/integrations/supabase/client";
 import { rolesQuery } from "@/lib/tracker/queries";
+import { currentUser } from "@/lib/tracker/store";
 
-// Сессия хранится в браузере, поэтому защищённые страницы строятся только там.
+// Данные и сессия хранятся в браузере, поэтому защищённые страницы строятся только там.
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ context }) => {
-    const { data } = await supabase.auth.getUser();
-    const user = data.user;
+    const user = await currentUser();
     if (!user) throw redirect({ to: "/auth" });
-    const roles = await context.queryClient.ensureQueryData(rolesQuery(user.id));
+    const roles = await context.queryClient.fetchQuery(rolesQuery(user.id));
     const isAdmin = roles.includes("admin");
     return {
       userId: user.id,
