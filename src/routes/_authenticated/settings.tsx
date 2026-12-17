@@ -1,15 +1,28 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, type ErrorComponentProps } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { canManageUser } from "@/lib/tracker/access";
 import { fmtDate } from "@/lib/tracker/format";
 import { allProfilesQuery, allRolesQuery, cohortsQuery, taskSettingsQuery } from "@/lib/tracker/queries";
 import { TASK_IDS, TASKS, type TaskId } from "@/lib/tracker/tasks";
+import { deleteUser } from "@/lib/users.functions";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   beforeLoad: ({ context }) => {
@@ -221,10 +234,10 @@ function Access({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
   const { data: roles } = useSuspenseQuery(allRolesQuery);
 
   const toggle = useMutation({
-    mutationFn: async ({ id, grant }: { id: string; grant: boolean }) => {
+    mutationFn: async ({ id, role, grant }: { id: string; role: "curator" | "admin"; grant: boolean }) => {
       const { error } = grant
-        ? await supabase.from("user_roles").insert({ user_id: id, role: "curator" })
-        : await supabase.from("user_roles").delete().eq("user_id", id).eq("role", "curator");
+        ? await supabase.from("user_roles").insert({ user_id: id, role })
+        : await supabase.from("user_roles").delete().eq("user_id", id).eq("role", role);
       if (error) throw new Error(error.message);
     },
     onSuccess: async () => {
@@ -234,13 +247,26 @@ function Access({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
     onError: () => toast.error("Не удалось изменить доступ"),
   });
 
+  const removeUser = useServerFn(deleteUser);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
+  const remove = useMutation({
+    mutationFn: (id: string) => removeUser({ data: { userId: id } }),
+    onSuccess: async () => {
+      setPendingDelete(null);
+      await queryClient.invalidateQueries({ queryKey: ["staff"] });
+      toast.success("Пользователь удалён");
+    },
+    onError: () => toast.error("Не удалось удалить пользователя"),
+  });
+  const busy = toggle.isPending || remove.isPending;
+
   return (
     <section aria-labelledby="access-heading">
       <h2 id="access-heading" className="text-lg font-semibold">
-        Доступ кураторов
+        Пользователи и доступ
       </h2>
       {!isAdmin ? (
-        <p className="mt-1 text-sm text-muted-foreground">Кураторов назначает администратор.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Роли назначает и пользователей удаляет администратор.</p>
       ) : (
         <ul className="mt-4 divide-y rounded-md border bg-card">
           {profiles.map((p) => {
@@ -255,21 +281,63 @@ function Access({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
                     {p.email} · {admin ? "администратор" : curator ? "куратор" : "ученик"}
                   </p>
                 </div>
-                {!admin && p.id !== userId && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={toggle.isPending}
-                    onClick={() => toggle.mutate({ id: p.id, grant: !curator })}
-                  >
-                    {curator ? "Снять права куратора" : "Сделать куратором"}
-                  </Button>
+                {canManageUser(userId, isAdmin, p.id) && (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {!admin && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => toggle.mutate({ id: p.id, role: "curator", grant: !curator })}
+                      >
+                        {curator ? "Снять права куратора" : "Сделать куратором"}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => toggle.mutate({ id: p.id, role: "admin", grant: !admin })}
+                    >
+                      {admin ? "Снять права администратора" : "Сделать администратором"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy}
+                      onClick={() => setPendingDelete({ id: p.id, label: p.full_name || p.email || "Без имени" })}
+                    >
+                      Удалить
+                    </Button>
+                  </div>
                 )}
               </li>
             );
           })}
         </ul>
       )}
+      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => !open && setPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить пользователя «{pendingDelete?.label}»?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Аккаунт, его регистрации и заметки кураторов о нём будут удалены без возможности восстановления.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={remove.isPending}>Отмена</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={remove.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) remove.mutate(pendingDelete.id);
+              }}
+            >
+              Удалить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

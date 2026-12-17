@@ -8,6 +8,13 @@
       "when": 1797464760664,
       "tag": "0000_create_registration_tracker",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797521759180,
+      "tag": "0001_admins_manage_admin_role",
+      "breakpoints": true
     }
   ]
 }
