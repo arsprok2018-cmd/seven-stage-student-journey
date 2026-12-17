@@ -7,6 +7,7 @@ import {
   prepareSave,
   progress,
   toRegMap,
+  validateGewerbeMethod,
   validateReg,
   waitInfo,
   type Reg,
@@ -47,6 +48,40 @@ describe("дни ожидания", () => {
     expect(isLongWait(waiting, "2027-02-04", 28)).toBe(false);
     expect(isLongWait(waiting, TODAY, null)).toBe(false);
     expect(isLongWait({ ...waiting, status: "done", completed_on: "2027-02-10" }, TODAY, 28)).toBe(false);
+  });
+});
+
+describe("дни ожидания только при «Ожидаю ответ»", () => {
+  it("не считает дни и не подсвечивает «долго» в других статусах", () => {
+    const started = reg("lucid", { status: "in_progress", submitted_on: "2027-01-01" });
+    expect(waitInfo(started, TODAY)).toEqual({ kind: "none" });
+    expect(isLongWait(started, TODAY, 28)).toBe(false);
+    expect(waitInfo({ ...started, status: "not_started" }, TODAY)).toEqual({ kind: "none" });
+    expect(waitInfo({ ...started, status: "waiting" }, TODAY)).toEqual({ kind: "waiting", days: 41 });
+    expect(isLongWait({ ...started, status: "waiting" }, TODAY, 28)).toBe(true);
+  });
+});
+
+describe("способ подачи Gewerbe", () => {
+  const fresh = reg("gewerbe");
+  const edited = (patch: Partial<Reg>) => reg("gewerbe", { status: "waiting", submitted_on: "2027-01-12", ...patch });
+
+  it("обязателен для начатой регистрации", () => {
+    expect(validateGewerbeMethod(fresh, edited({}))).not.toBeNull();
+    expect(validateGewerbeMethod(fresh, edited({ gewerbe_method: "offline" }))).toBeNull();
+    expect(validateGewerbeMethod(fresh, edited({ gewerbe_method: "online" }))).toBeNull();
+    expect(validateGewerbeMethod(fresh, reg("gewerbe"))).toBeNull();
+    expect(prepareSave(toRegMap([]), edited({}), TODAY).ok).toBe(false);
+    expect(prepareSave(toRegMap([]), edited({ gewerbe_method: "online" }), TODAY).ok).toBe(true);
+  });
+
+  it("«Неизвестно» разрешено только старым регистрациям", () => {
+    expect(validateGewerbeMethod(fresh, edited({ gewerbe_method: "unknown" }))).not.toBeNull();
+    const savedBefore = edited({});
+    expect(validateGewerbeMethod(savedBefore, edited({ gewerbe_method: "unknown" }))).toBeNull();
+    expect(validateGewerbeMethod(savedBefore, edited({}))).not.toBeNull();
+    const oldUnknownDate = edited({ submitted_on: null, submitted_unknown: true, gewerbe_method: "unknown" });
+    expect(validateGewerbeMethod(fresh, oldUnknownDate)).toBeNull();
   });
 });
 

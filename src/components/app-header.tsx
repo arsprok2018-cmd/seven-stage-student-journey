@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
-import { signOut as endSession } from "@/lib/tracker/store";
+import { supabase } from "@/integrations/supabase/client";
 
 export function AppHeader({ email, isStaff }: { email: string; isStaff: boolean }) {
   const navigate = useNavigate();
@@ -11,7 +11,7 @@ export function AppHeader({ email, isStaff }: { email: string; isStaff: boolean 
   async function signOut() {
     await queryClient.cancelQueries();
     queryClient.clear();
-    endSession();
+    await supabase.auth.signOut();
     await navigate({ to: "/auth", replace: true });
   }
 

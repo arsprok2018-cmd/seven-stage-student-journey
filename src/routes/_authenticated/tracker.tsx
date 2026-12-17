@@ -8,11 +8,10 @@ import { TaskEditDialog } from "@/components/task-edit-dialog";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
 import { fmtDate, fmtDateTime, fmtWait } from "@/lib/tracker/format";
-import { berlinToday, progress, toRegMap, waitInfo } from "@/lib/tracker/logic";
-import { setCohort as storeCohort } from "@/lib/tracker/local-db";
+import { berlinToday, progress, toRegMap, waitInfo, type Reg } from "@/lib/tracker/logic";
 import { cohortsQuery, myRegistrationsQuery, profileQuery, taskSettingsQuery } from "@/lib/tracker/queries";
-import { env, mutate } from "@/lib/tracker/store";
 import { TASK_IDS, TASKS, type TaskId } from "@/lib/tracker/tasks";
 
 export const Route = createFileRoute("/_authenticated/tracker")({
@@ -59,14 +58,17 @@ function TrackerPage() {
   const { data: rows } = useSuspenseQuery(myRegistrationsQuery(userId));
   const [editing, setEditing] = useState<TaskId | null>(null);
 
-  const regs = toRegMap(rows);
+  const regs = toRegMap(rows as Reg[]);
   const today = berlinToday();
   const { done, applicable } = progress(regs);
   const finished = applicable > 0 && done === applicable;
   const lessons = new Map(settings.map((s) => [s.task_id, s.lesson_url]));
 
   const setCohort = useMutation({
-    mutationFn: (cohortId: string) => mutate((db) => storeCohort(db, env, userId, userId, cohortId)),
+    mutationFn: async (cohortId: string) => {
+      const { error } = await supabase.from("profiles").update({ cohort_id: cohortId }).eq("id", userId);
+      if (error) throw new Error(error.message);
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["profile", userId] });
       toast.success("Поток сохранён");
@@ -144,6 +146,9 @@ function TrackerPage() {
                 </span>
                 <div className="min-w-0">
                   <p className="font-medium">{task.title}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground" data-testid="order-hint">
+                    {task.orderHint}
+                  </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {lesson && /^https?:\/\//.test(lesson) ? (
                       <a
@@ -191,7 +196,7 @@ function TrackerPage() {
       </section>
 
       <p className="mt-6 text-sm text-muted-foreground">
-        Фактически выполненную регистрацию можно отметить в любом порядке. Налоговые номера и документы в трекер
+        Подсказки под названиями показывают рекомендуемый порядок, но фактически выполненную регистрацию можно отметить в любом порядке. Налоговые номера и документы в трекер
         вводить не нужно.
       </p>
 

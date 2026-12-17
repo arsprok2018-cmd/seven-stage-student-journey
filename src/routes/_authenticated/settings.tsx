@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, type ErrorComponentProps } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -16,12 +17,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { supabase } from "@/integrations/supabase/client";
 import { canManageUser } from "@/lib/tracker/access";
 import { fmtDate } from "@/lib/tracker/format";
-import { addCohort, removeUser, saveTaskSetting, setRole } from "@/lib/tracker/local-db";
 import { allProfilesQuery, allRolesQuery, cohortsQuery, taskSettingsQuery } from "@/lib/tracker/queries";
-import { clearAllData, env, mutate } from "@/lib/tracker/store";
 import { TASK_IDS, TASKS, type TaskId } from "@/lib/tracker/tasks";
+import { deleteUser } from "@/lib/users.functions";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   beforeLoad: ({ context }) => {
@@ -58,10 +59,9 @@ function SettingsPage() {
   return (
     <main className="mx-auto max-w-4xl space-y-10 px-4 py-8">
       <h1 className="text-2xl font-semibold tracking-tight">Настройки</h1>
-      <TaskSettings userId={userId} />
-      <Cohorts userId={userId} />
+      <TaskSettings />
+      <Cohorts />
       <Access isAdmin={isAdmin} userId={userId} />
-      {isAdmin && <DataStorage />}
     </main>
   );
 }
@@ -75,7 +75,7 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-function TaskSettings({ userId }: { userId: string }) {
+function TaskSettings() {
   const queryClient = useQueryClient();
   const { data: settings } = useSuspenseQuery(taskSettingsQuery);
   const initial = () =>
@@ -89,7 +89,6 @@ function TaskSettings({ userId }: { userId: string }) {
 
   const save = useMutation({
     mutationFn: async () => {
-      const values = new Map<TaskId, { long_wait_days: number | null; lesson_url: string | null }>();
       for (const id of TASK_IDS) {
         const { days, url } = form[id];
         const parsed = days.trim() === "" ? null : Number(days);
@@ -98,11 +97,12 @@ function TaskSettings({ userId }: { userId: string }) {
         }
         const link = url.trim();
         if (link && !isHttpUrl(link)) throw new Error(`${TASKS[id].short}: ссылка должна начинаться с https://`);
-        values.set(id, { long_wait_days: parsed, lesson_url: link || null });
+        const { error } = await supabase
+          .from("task_settings")
+          .update({ long_wait_days: parsed, lesson_url: link || null })
+          .eq("task_id", id);
+        if (error) throw new Error(error.message);
       }
-      await mutate((db) => {
-        for (const [id, value] of values) saveTaskSetting(db, env, userId, id, value);
-      });
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["task-settings"] });
@@ -166,14 +166,17 @@ function TaskSettings({ userId }: { userId: string }) {
   );
 }
 
-function Cohorts({ userId }: { userId: string }) {
+function Cohorts() {
   const queryClient = useQueryClient();
   const { data: cohorts } = useSuspenseQuery(cohortsQuery);
   const [name, setName] = useState("");
   const [startsOn, setStartsOn] = useState("");
 
   const add = useMutation({
-    mutationFn: () => mutate((db) => addCohort(db, env, userId, name, startsOn || null)),
+    mutationFn: async () => {
+      const { error } = await supabase.from("cohorts").insert({ name: name.trim(), starts_on: startsOn || null });
+      if (error) throw new Error(error.code === "23505" ? "Поток с таким названием уже есть." : error.message);
+    },
     onSuccess: async () => {
       setName("");
       setStartsOn("");
@@ -231,8 +234,12 @@ function Access({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
   const { data: roles } = useSuspenseQuery(allRolesQuery);
 
   const toggle = useMutation({
-    mutationFn: ({ id, role, grant }: { id: string; role: "curator" | "admin"; grant: boolean }) =>
-      mutate((db) => setRole(db, env, userId, id, role, grant)),
+    mutationFn: async ({ id, role, grant }: { id: string; role: "curator" | "admin"; grant: boolean }) => {
+      const { error } = grant
+        ? await supabase.from("user_roles").insert({ user_id: id, role })
+        : await supabase.from("user_roles").delete().eq("user_id", id).eq("role", role);
+      if (error) throw new Error(error.message);
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["staff", "roles"] });
       toast.success("Доступ изменён");
@@ -240,9 +247,10 @@ function Access({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
     onError: () => toast.error("Не удалось изменить доступ"),
   });
 
+  const removeUser = useServerFn(deleteUser);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
   const remove = useMutation({
-    mutationFn: (id: string) => mutate((db) => removeUser(db, userId, id)),
+    mutationFn: (id: string) => removeUser({ data: { userId: id } }),
     onSuccess: async () => {
       setPendingDelete(null);
       await queryClient.invalidateQueries({ queryKey: ["staff"] });
@@ -327,39 +335,6 @@ function Access({ isAdmin, userId }: { isAdmin: boolean; userId: string }) {
             >
               Удалить
             </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </section>
-  );
-}
-
-function DataStorage() {
-  const [confirming, setConfirming] = useState(false);
-  return (
-    <section aria-labelledby="storage-heading">
-      <h2 id="storage-heading" className="text-lg font-semibold">
-        Хранение данных
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Аккаунты, регистрации, заметки и настройки хранятся только в этом браузере на этом устройстве. Очистка данных
-        сайта в браузере стирает их без возможности восстановления.
-      </p>
-      <Button className="mt-4" variant="destructive" onClick={() => setConfirming(true)}>
-        Стереть все данные
-      </Button>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Стереть все данные трекера?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Будут удалены все аккаунты, регистрации, заметки, потоки и настройки в этом браузере. Останется только
-              администратор по умолчанию. Восстановить данные нельзя.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Отмена</AlertDialogCancel>
-            <AlertDialogAction onClick={() => clearAllData()}>Стереть</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

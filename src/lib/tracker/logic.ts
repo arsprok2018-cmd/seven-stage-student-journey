@@ -62,15 +62,15 @@ export type WaitInfo =
   | { kind: "waiting"; days: number }
   | { kind: "fixed"; days: number };
 
-/** Дни ожидания: текущие для незавершённых, зафиксированные для завершённых. */
+/** Дни ожидания идут только при статусе «Ожидаю ответ»; у завершённых остаётся зафиксированная длительность. */
 export function waitInfo(reg: Reg, today: string): WaitInfo {
-  if (reg.status === "not_started" || reg.status === "not_required") return { kind: "none" };
   if (reg.status === "done") {
     if (reg.submitted_on && reg.completed_on) {
       return { kind: "fixed", days: daysBetween(reg.submitted_on, reg.completed_on) };
     }
     return { kind: "no_data" };
   }
+  if (reg.status !== "waiting") return { kind: "none" };
   if (reg.submitted_on) return { kind: "waiting", days: daysBetween(reg.submitted_on, today) };
   if (reg.submitted_unknown) return { kind: "no_data" };
   return { kind: "none" };
@@ -123,6 +123,39 @@ export function validateReg(reg: Reg, today: string): string | null {
     }
   }
   return null;
+}
+
+export const GEWERBE_METHODS = ["offline", "online", "unknown"] as const;
+export type GewerbeMethod = (typeof GEWERBE_METHODS)[number];
+export const GEWERBE_METHOD_LABELS: Record<GewerbeMethod, string> = {
+  offline: "Офлайн",
+  online: "Онлайн",
+  unknown: "Неизвестно",
+};
+
+function isStarted(status: Status): boolean {
+  return status === "in_progress" || status === "waiting" || status === "done";
+}
+
+/**
+ * «Неизвестно» как способ подачи Gewerbe разрешено только старым регистрациям:
+ * сохранённым раньше без способа или поданным в неизвестную дату.
+ */
+export function gewerbeUnknownAllowed(saved: Reg, edited: Reg): boolean {
+  const savedWithoutMethod =
+    isStarted(saved.status) && (saved.gewerbe_method == null || saved.gewerbe_method === "unknown");
+  return savedWithoutMethod || edited.submitted_unknown;
+}
+
+/** Способ подачи Gewerbe обязателен, как только регистрация начата. */
+export function validateGewerbeMethod(saved: Reg, edited: Reg): string | null {
+  if (edited.task_id !== "gewerbe" || !isStarted(edited.status)) return null;
+  const method = edited.gewerbe_method;
+  if (method === "offline" || method === "online") return null;
+  if (method === "unknown" && gewerbeUnknownAllowed(saved, edited)) return null;
+  return gewerbeUnknownAllowed(saved, edited)
+    ? "Укажите способ подачи: офлайн, онлайн или «Неизвестно»."
+    : "Укажите способ подачи: офлайн или онлайн.";
 }
 
 function isOpen(status: Status): boolean {
@@ -232,6 +265,9 @@ export function prepareSave(current: RegMap, edited: Reg, today: string): SaveRe
     const sent = sentInfo(current.fragebogen);
     if (sent.date) next = { ...next, submitted_on: sent.date, submitted_unknown: false };
   }
+
+  const methodError = validateGewerbeMethod(prev, next);
+  if (methodError) return { ok: false, error: methodError };
 
   let map: RegMap = { ...current, [next.task_id]: next };
   if (next.task_id === "fragebogen") map = syncFromFragebogen(map);

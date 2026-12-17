@@ -8,10 +8,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
 import { fmtDate } from "@/lib/tracker/format";
-import { saveRegistrations } from "@/lib/tracker/local-db";
-import { berlinToday, prepareSave, type Reg, type RegMap } from "@/lib/tracker/logic";
-import { env, mutate } from "@/lib/tracker/store";
+import {
+  berlinToday,
+  GEWERBE_METHOD_LABELS,
+  GEWERBE_METHODS,
+  gewerbeUnknownAllowed,
+  prepareSave,
+  type Reg,
+  type RegMap,
+} from "@/lib/tracker/logic";
 import { STATUSES, STATUS_LABELS, TASKS, type Status, type TaskId } from "@/lib/tracker/tasks";
 
 interface Props {
@@ -82,7 +89,25 @@ export function TaskEditDialog({ taskId, regs, userId, onClose }: Props) {
   }
 
   const save = useMutation({
-    mutationFn: (rows: Reg[]) => mutate((db) => saveRegistrations(db, env, userId, userId, rows)),
+    mutationFn: async (rows: Reg[]) => {
+      const payload = rows.map((r) => ({
+        student_id: userId,
+        task_id: r.task_id,
+        status: r.status,
+        submitted_on: r.submitted_on,
+        submitted_unknown: r.submitted_unknown,
+        completed_on: r.completed_on,
+        completed_unknown: r.completed_unknown,
+        gewerbe_method: r.gewerbe_method,
+        office: r.office,
+        ust_requested: r.ust_requested,
+        start_source: r.start_source,
+      }));
+      const { error: saveError } = await supabase
+        .from("registrations")
+        .upsert(payload, { onConflict: "student_id,task_id" });
+      if (saveError) throw new Error(saveError.message);
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["registrations", userId] });
       toast.success("Сохранено");
@@ -107,6 +132,7 @@ export function TaskEditDialog({ taskId, regs, userId, onClose }: Props) {
 
   const showStart = draft.status === "in_progress" || draft.status === "waiting" || draft.status === "done";
   const showEnd = draft.status === "done";
+  const unknownMethodAllowed = gewerbeUnknownAllowed(regs.gewerbe, draft);
   const statuses = STATUSES.filter((s) => s !== "not_required" || task.optional);
 
   return (
@@ -114,7 +140,9 @@ export function TaskEditDialog({ taskId, regs, userId, onClose }: Props) {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{task.title}</DialogTitle>
-          <DialogDescription>Укажите фактические даты событий. Будущие даты не допускаются.</DialogDescription>
+          <DialogDescription>
+            {task.orderHint} Укажите фактические даты событий. Будущие даты не допускаются.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
@@ -206,20 +234,24 @@ export function TaskEditDialog({ taskId, regs, userId, onClose }: Props) {
 
           {taskId === "gewerbe" && showStart && (
             <div className="space-y-1.5">
-              <Label htmlFor="gewerbe-method">Способ подачи</Label>
-              <Select
-                value={draft.gewerbe_method ?? "none"}
-                onValueChange={(v) => patch({ gewerbe_method: v === "none" ? null : v })}
-              >
+              <Label htmlFor="gewerbe-method">Способ подачи (обязательно)</Label>
+              <Select value={draft.gewerbe_method ?? ""} onValueChange={(v) => patch({ gewerbe_method: v })}>
                 <SelectTrigger id="gewerbe-method">
-                  <SelectValue />
+                  <SelectValue placeholder="Выберите способ" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Не указан</SelectItem>
-                  <SelectItem value="offline">Офлайн</SelectItem>
-                  <SelectItem value="online">Онлайн</SelectItem>
+                  {GEWERBE_METHODS.filter((m) => m !== "unknown" || unknownMethodAllowed).map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {GEWERBE_METHOD_LABELS[m]}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              <p className="text-sm text-muted-foreground">
+                {unknownMethodAllowed
+                  ? "Если регистрация старая и способ не вспомнить, выберите «Неизвестно»."
+                  : "«Неизвестно» доступно только для старых регистраций с неизвестной датой подачи."}
+              </p>
             </div>
           )}
 

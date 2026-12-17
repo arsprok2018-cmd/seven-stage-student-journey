@@ -11,9 +11,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { supabase } from "@/integrations/supabase/client";
 import { buildCsv, deliverFile } from "@/lib/tracker/csv";
 import { fmtDate, fmtDateTime, fmtWait } from "@/lib/tracker/format";
-import { saveNote, setCohort as storeCohort } from "@/lib/tracker/local-db";
 import { berlinToday, isLongWait, progress, toRegMap, waitInfo, type Reg, type RegMap } from "@/lib/tracker/logic";
 import {
   allNotesQuery,
@@ -26,7 +26,6 @@ import {
   type NoteRow,
   type ProfileRow,
 } from "@/lib/tracker/queries";
-import { env, mutate } from "@/lib/tracker/store";
 import { TASK_IDS, TASKS, isTaskId, type TaskId } from "@/lib/tracker/tasks";
 import { cn } from "@/lib/utils";
 
@@ -111,7 +110,7 @@ function CuratorPage() {
     const staff = new Set(roles.filter((r) => r.role !== "student").map((r) => r.user_id));
     const cohortNames = new Map(cohorts.map((c) => [c.id, c.name]));
     const byStudent = new Map<string, Reg[]>();
-    for (const row of registrations) {
+    for (const row of registrations as Reg[] & { student_id: string }[]) {
       const list = byStudent.get(row.student_id) ?? [];
       list.push(row);
       byStudent.set(row.student_id, list);
@@ -352,8 +351,10 @@ function StudentDetail(props: {
   const queryClient = useQueryClient();
 
   const setCohort = useMutation({
-    mutationFn: (cohortId: string | null) =>
-      mutate((db) => storeCohort(db, env, props.curatorId, student.profile.id, cohortId)),
+    mutationFn: async (cohortId: string | null) => {
+      const { error } = await supabase.from("profiles").update({ cohort_id: cohortId }).eq("id", student.profile.id);
+      if (error) throw new Error(error.message);
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["staff", "profiles"] });
       toast.success("Поток изменён");
@@ -392,7 +393,9 @@ function StudentDetail(props: {
           const long = student.longTasks.includes(id);
           const note = props.notes.find((n) => n.student_id === student.profile.id && n.task_id === id);
           const extra = [
-            id === "gewerbe" && reg.gewerbe_method ? (reg.gewerbe_method === "online" ? "онлайн" : "офлайн") : null,
+            id === "gewerbe" && reg.gewerbe_method
+              ? `способ: ${reg.gewerbe_method === "online" ? "онлайн" : reg.gewerbe_method === "offline" ? "офлайн" : "неизвестно"}`
+              : null,
             reg.office,
             id === "fragebogen" && reg.ust_requested ? "USt-IdNr. запрошен в анкете" : null,
             id === "ust_id" && reg.start_source === "separate" ? "отдельный запрос" : null,
@@ -460,14 +463,17 @@ function NoteEditor(props: {
   const save = useMutation({
     mutationFn: async () => {
       if (contact && contact > props.today) throw new Error("Дата обращения не может быть в будущем.");
-      await mutate((db) =>
-        saveNote(db, env, props.curatorId, {
+      const { error } = await supabase.from("curator_notes").upsert(
+        {
           student_id: props.studentId,
           task_id: props.taskId,
           comment: comment.trim(),
           last_contact_on: contact || null,
-        }),
+          updated_by: props.curatorId,
+        },
+        { onConflict: "student_id,task_id" },
       );
+      if (error) throw new Error(error.message);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["staff", "notes"] });

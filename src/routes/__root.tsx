@@ -11,7 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
-import { onAuthChange } from "@/lib/tracker/store";
+import { supabase } from "@/integrations/supabase/client";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -132,10 +132,12 @@ function RootComponent() {
 
   // Экран следует за сессией: после входа и выхода маршруты проверяются заново.
   useEffect(() => {
-    return onAuthChange(() => {
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       void router.invalidate();
-      void queryClient.invalidateQueries();
+      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
     });
+    return () => data.subscription.unsubscribe();
   }, [queryClient, router]);
 
   return (

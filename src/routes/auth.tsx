@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { currentUser, signIn, signUp } from "@/lib/tracker/store";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -33,8 +33,8 @@ function AuthPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    void currentUser().then((user) => {
-      if (user) void navigate({ to: "/tracker", replace: true });
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) void navigate({ to: "/tracker", replace: true });
     });
   }, [navigate]);
 
@@ -43,11 +43,26 @@ function AuthPage() {
     setBusy(true);
     setNotice(null);
     try {
-      if (mode === "signin") await signIn(email, password);
-      else await signUp(name, email, password);
-      await navigate({ to: "/tracker" });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Не получилось. Попробуйте ещё раз.");
+      if (mode === "signin") {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+          toast.error("Не удалось войти. Проверьте email и пароль.");
+          return;
+        }
+        await navigate({ to: "/tracker" });
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: window.location.origin, data: { full_name: name.trim() } },
+        });
+        if (error) {
+          toast.error("Не удалось зарегистрироваться. Проверьте данные и попробуйте ещё раз.");
+          return;
+        }
+        if (data.session) await navigate({ to: "/tracker" });
+        else setNotice("Аккаунт создан. Войдите с вашим email и паролем.");
+      }
     } finally {
       setBusy(false);
     }
@@ -103,10 +118,6 @@ function AuthPage() {
             {mode === "signin" ? "Войти" : "Зарегистрироваться"}
           </Button>
         </form>
-
-        <p className="mt-4 text-xs text-muted-foreground">
-          Аккаунты и данные хранятся только в этом браузере и не видны на других устройствах.
-        </p>
 
         <p className="mt-6 text-sm text-muted-foreground">
           {mode === "signin" ? "Ещё нет аккаунта? " : "Уже есть аккаунт? "}
