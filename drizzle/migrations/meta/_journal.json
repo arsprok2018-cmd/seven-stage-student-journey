@@ -15,6 +15,13 @@
       "when": 1797521759180,
       "tag": "0001_admins_manage_admin_role",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797597196163,
+      "tag": "0002_allow_unknown_gewerbe_method",
+      "breakpoints": true
     }
   ]
 }

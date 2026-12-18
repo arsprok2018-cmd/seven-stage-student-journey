@@ -1,0 +1,2 @@
+ALTER TABLE public.registrations DROP CONSTRAINT registrations_gewerbe_method_check;
+ALTER TABLE public.registrations ADD CONSTRAINT registrations_gewerbe_method_check CHECK (gewerbe_method = ANY (ARRAY['online'::text, 'offline'::text, 'unknown'::text]));
